@@ -50,6 +50,8 @@
 
 #include <N_LAS_Vector.h>
 #include <N_LAS_Matrix.h>
+#include <N_UTL_AssemblyTypes.h>
+#include <N_UTL_Expression.h>
 #include <N_UTL_FeatureTest.h>
 
 namespace Xyce {
@@ -89,6 +91,7 @@ Instance::Instance(
   : DeviceInstance(IB, configuration.getInstanceParameters(), factory_block),
     model_(Viter),
     Gain(1.0),
+    freqVarDep(false),
     li_Pos(-1),
     li_Neg(-1),
     li_Bra(-1),
@@ -170,6 +173,39 @@ Instance::Instance(
   {
     UserError(*this) << "Could not find Gain parameter in instance.";
   }
+
+  bool hasFreqDep = false;
+  bool hasTimeOrSolDep = false;
+  for (std::vector<Depend>::const_iterator d = getDependentParams().begin();
+       d != getDependentParams().end(); ++d)
+  {
+    if (d->expr->isFreqDependent())
+      hasFreqDep = true;
+    if (d->numVars > 0 || d->expr->isTimeDependent())
+      hasTimeOrSolDep = true;
+  }
+  freqVarDep = hasFreqDep && !hasTimeOrSolDep;
+
+  updateDependentParameters();
+}
+
+bool Instance::isLinearDevice() const
+{
+  if (loadLeadCurrent || freqVarDep)
+  {
+    return false;
+  }
+
+  const std::vector<Depend> & depVec = const_cast<Xyce::Device::Vcvs::Instance*>(this)->getDependentParams();
+  for (std::vector<Depend>::const_iterator d = depVec.begin(); d != depVec.end(); ++d)
+  {
+    if (d->numVars > 0 || d->expr->isTimeDependent() || d->expr->isFreqDependent() || d->numGlobals > 0)
+    {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -601,10 +637,11 @@ bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  doub
 {
   InstanceVector::const_iterator it, end;
 
+  int origLoadType = loadType;
   if (loadType == LINEAR_FREQ)
     loadType = LINEAR;
 
-  if (!separateInstances_ && ( loadType == LINEAR || loadType == NONLINEAR ))
+  if (!separateInstances_ && ( loadType == LINEAR || loadType == NONLINEAR || loadType == NONLINEAR_FREQ ))
   {
     separateInstanceTypes(linearInstances_, nonlinearInstances_);
     separateInstances_ = true;
@@ -629,6 +666,8 @@ bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  doub
   for ( ; it != end; ++it )
   {
     Instance & vi = *(*it);
+    if (origLoadType == NONLINEAR_FREQ && vi.freqVarDep)
+      continue;
 
     double v_pos = solVec[vi.li_Pos];
     double v_neg = solVec[vi.li_Neg];
@@ -666,10 +705,11 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int 
 {
   InstanceVector::const_iterator it, end;
 
+  int origLoadType = loadType;
   if (loadType == LINEAR_FREQ)
     loadType = LINEAR;
 
-  if (!separateInstances_ && ( loadType == LINEAR || loadType == NONLINEAR ))
+  if (!separateInstances_ && ( loadType == LINEAR || loadType == NONLINEAR || loadType == NONLINEAR_FREQ ))
   {
     separateInstanceTypes(linearInstances_, nonlinearInstances_);
     separateInstances_ = true;
@@ -694,6 +734,8 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int 
   for ( ; it != end; ++it )
   {
     Instance & vi = *(*it);
+    if (origLoadType == NONLINEAR_FREQ && vi.freqVarDep)
+      continue;
 
 #ifndef Xyce_NONPOINTER_MATRIX_LOAD
 
@@ -715,6 +757,92 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int 
     dFdx[vi.li_Bra][vi.ABraEquContNegNodeOffset] += vi.Gain;
 #endif
   }
+  return true;
+}
+
+bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
+                                std::vector<Util::FreqVecEntry>& fVec,
+                                std::vector<Util::FreqVecEntry>& bVec)
+{
+  InstanceVector::const_iterator it = getInstanceBegin();
+  InstanceVector::const_iterator end = getInstanceEnd();
+
+  Util::FreqVecEntry tmpEntry;
+
+  for ( ; it != end; ++it )
+  {
+    Instance & vi = *(*it);
+    if (!vi.freqVarDep)
+      continue;
+
+    std::complex<double> v_pos = solVec[vi.li_Pos];
+    std::complex<double> v_neg = solVec[vi.li_Neg];
+    std::complex<double> v_cont_pos = solVec[vi.li_ContPos];
+    std::complex<double> v_cont_neg = solVec[vi.li_ContNeg];
+    std::complex<double> i_bra = solVec[vi.li_Bra];
+
+    tmpEntry.val = i_bra;
+    tmpEntry.lid = vi.li_Pos;
+    fVec.push_back(tmpEntry);
+
+    tmpEntry.val = -i_bra;
+    tmpEntry.lid = vi.li_Neg;
+    fVec.push_back(tmpEntry);
+
+    std::complex<double> src = vi.Gain * (v_cont_pos - v_cont_neg) - v_pos + v_neg;
+    tmpEntry.val = -src;
+    tmpEntry.lid = vi.li_Bra;
+    fVec.push_back(tmpEntry);
+  }
+
+  return true;
+}
+
+bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
+                                 std::vector<Util::FreqMatEntry>& dFdx)
+{
+  InstanceVector::const_iterator it = getInstanceBegin();
+  InstanceVector::const_iterator end = getInstanceEnd();
+
+  Util::FreqMatEntry tmpEntry;
+
+  for ( ; it != end; ++it )
+  {
+    Instance & vi = *(*it);
+    if (!vi.freqVarDep)
+      continue;
+
+    tmpEntry.val = std::complex<double>(1.0, 0.0);
+    tmpEntry.row_lid = vi.li_Pos;
+    tmpEntry.col_lid = vi.APosEquBraVarOffset;
+    dFdx.push_back(tmpEntry);
+
+    tmpEntry.val = std::complex<double>(-1.0, 0.0);
+    tmpEntry.row_lid = vi.li_Neg;
+    tmpEntry.col_lid = vi.ANegEquBraVarOffset;
+    dFdx.push_back(tmpEntry);
+
+    tmpEntry.val = std::complex<double>(1.0, 0.0);
+    tmpEntry.row_lid = vi.li_Bra;
+    tmpEntry.col_lid = vi.ABraEquPosNodeOffset;
+    dFdx.push_back(tmpEntry);
+
+    tmpEntry.val = std::complex<double>(-1.0, 0.0);
+    tmpEntry.row_lid = vi.li_Bra;
+    tmpEntry.col_lid = vi.ABraEquNegNodeOffset;
+    dFdx.push_back(tmpEntry);
+
+    tmpEntry.val = std::complex<double>(-vi.Gain, 0.0);
+    tmpEntry.row_lid = vi.li_Bra;
+    tmpEntry.col_lid = vi.ABraEquContPosNodeOffset;
+    dFdx.push_back(tmpEntry);
+
+    tmpEntry.val = std::complex<double>(vi.Gain, 0.0);
+    tmpEntry.row_lid = vi.li_Bra;
+    tmpEntry.col_lid = vi.ABraEquContNegNodeOffset;
+    dFdx.push_back(tmpEntry);
+  }
+
   return true;
 }
 

@@ -225,6 +225,7 @@ private:
   bool ICGiven;
   bool solVarDepC;
   bool solVarDepQ;
+  bool freqVarDep;
   bool UIC_;                  ///< Set only on first iteration of first time step of NOOP or UIC transients
 
   // state variables:
@@ -410,6 +411,15 @@ public:
   virtual bool loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx)
   { return loadDAEMatrices( dFdx, dQdx, ALL ); }
   virtual bool loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int loadType);
+
+  virtual bool loadFreqDAEVectors(double frequency,
+                                  std::complex<double>* solVec,
+                                  std::vector<Util::FreqVecEntry>& fVec,
+                                  std::vector<Util::FreqVecEntry>& bVec);
+
+  virtual bool loadFreqDAEMatrices(double frequency,
+                                   std::complex<double>* solVec,
+                                   std::vector<Util::FreqMatEntry>& dFdx);
 
   private:
   bool separateInstances_;

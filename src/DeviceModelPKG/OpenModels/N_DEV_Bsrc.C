@@ -51,6 +51,7 @@
 #include <N_LAS_Vector.h>
 #include <N_LAS_Matrix.h>
 
+#include <N_UTL_AssemblyTypes.h>
 #include <N_UTL_Expression.h>
 #include <N_UTL_FeatureTest.h>
 
@@ -142,6 +143,7 @@ Instance::Instance(
     APosEquNegNodeOffset(-1),
     ANegEquNegNodeOffset(-1),
     newABM(0),
+    freqVarDep(false),
     fBraEquPosNodePtr(0),
     fBraEquNegNodePtr(0),
     fPosEquBraVarPtr(0),
@@ -229,6 +231,17 @@ Instance::Instance(
       break;
     }
   }
+
+  bool hasFreqDep = false;
+  bool hasTimeDep = false;
+  for (d = begin; d != end; ++d)
+  {
+    if (d->expr->isFreqDependent())
+      hasFreqDep = true;
+    if (d->expr->isTimeDependent())
+      hasTimeDep = true;
+  }
+  freqVarDep = (Exp_ptr != 0 && hasFreqDep && !hasTimeDep && expNumDdt == 0 && !newABM && expNumVars > 0);
 
   if( jacStamp.empty() )
   {
@@ -969,11 +982,18 @@ void Model::forEachInstance(DeviceInstanceOp &op) const /* override */
 // Creator       : Eric Keiter, SNL
 // Creation Date : 11/26/08
 //-----------------------------------------------------------------------------
-bool Master::updateState (double * solVec, double * staVec, double * stoVec)
+bool Master::updateState (double * solVec, double * staVec, double * stoVec, int loadType)
 {
+  if (loadType != NONLINEAR && loadType != NONLINEAR_FREQ && loadType != ALL)
+  {
+    return true;
+  }
+
   for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
   {
     Instance & bi =  *(*it);
+    if (loadType == NONLINEAR_FREQ && bi.freqVarDep)
+      continue;
     if (bi.expNumVars == 0)
     {
       if (bi.isVSRC)
@@ -1072,11 +1092,18 @@ bool Master::updateSecondaryState ( double * staDerivVec, double * stoVec )
 // Creator       : Eric Keiter, SNL
 // Creation Date : 11/26/08
 //-----------------------------------------------------------------------------
-bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  double * bVec, double * leadF, double * leadQ, double * junctionV)
+bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  double * bVec, double * leadF, double * leadQ, double * junctionV, int loadType)
 {
+  if (loadType != NONLINEAR && loadType != NONLINEAR_FREQ && loadType != ALL)
+  {
+    return true;
+  }
+
   for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
   {
     Instance & bi = *(*it);
+    if (loadType == NONLINEAR_FREQ && bi.freqVarDep)
+      continue;
     double v_pos(0.0), v_neg(0.0), i_bra(0.0);
     double source = bi.expVal;
 
@@ -1145,11 +1172,18 @@ bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  doub
 // Creator       : Eric Keiter, SNL
 // Creation Date : 11/26/08
 //-----------------------------------------------------------------------------
-bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx)
+bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int loadType)
 {
+  if (loadType != NONLINEAR && loadType != NONLINEAR_FREQ && loadType != ALL)
+  {
+    return true;
+  }
+
   for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
   {
     Instance & bi = *(*it);
+    if (loadType == NONLINEAR_FREQ && bi.freqVarDep)
+      continue;
     double coef = 1.0;
 
     if( bi.isVSRC )
@@ -1226,6 +1260,123 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx)
       }
     }
   }
+  return true;
+}
+
+bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
+                                std::vector<Util::FreqVecEntry>& fVec,
+                                std::vector<Util::FreqVecEntry>& bVec)
+{
+  Util::FreqVecEntry tmpEntry;
+
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    Instance & bi = *(*it);
+    if (!bi.freqVarDep)
+      continue;
+
+    double evalVal = 0.0;
+    bi.Exp_ptr->evaluate(evalVal, bi.expVarDerivs);
+
+    std::complex<double> source(0.0, 0.0);
+    for (int k = 0; k < bi.expNumVars; ++k)
+    {
+      source += bi.expVarDerivs[k] * solVec[bi.expVarLIDs[bi.expBaseVar + k]];
+    }
+
+    if (bi.isVSRC)
+    {
+      std::complex<double> i_bra = solVec[bi.li_Bra];
+      std::complex<double> v_tmp = solVec[bi.li_Pos] - solVec[bi.li_Neg] - source;
+
+      tmpEntry.val = i_bra;
+      tmpEntry.lid = bi.li_Pos;
+      fVec.push_back(tmpEntry);
+
+      tmpEntry.val = -i_bra;
+      tmpEntry.lid = bi.li_Neg;
+      fVec.push_back(tmpEntry);
+
+      tmpEntry.val = v_tmp;
+      tmpEntry.lid = bi.li_Bra;
+      fVec.push_back(tmpEntry);
+    }
+    else
+    {
+      tmpEntry.val = source * bi.multiplicityFactor;
+      tmpEntry.lid = bi.li_Pos;
+      fVec.push_back(tmpEntry);
+
+      tmpEntry.val = -source * bi.multiplicityFactor;
+      tmpEntry.lid = bi.li_Neg;
+      fVec.push_back(tmpEntry);
+    }
+  }
+
+  return true;
+}
+
+bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
+                                 std::vector<Util::FreqMatEntry>& dFdx)
+{
+  Util::FreqMatEntry tmpEntry;
+
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    Instance & bi = *(*it);
+    if (!bi.freqVarDep)
+      continue;
+
+    double evalVal = 0.0;
+    bi.Exp_ptr->evaluate(evalVal, bi.expVarDerivs);
+
+    if (bi.isVSRC)
+    {
+      tmpEntry.val = std::complex<double>(1.0, 0.0);
+      tmpEntry.row_lid = bi.li_Pos;
+      tmpEntry.col_lid = bi.APosEquBraVarOffset;
+      dFdx.push_back(tmpEntry);
+
+      tmpEntry.val = std::complex<double>(-1.0, 0.0);
+      tmpEntry.row_lid = bi.li_Neg;
+      tmpEntry.col_lid = bi.ANegEquBraVarOffset;
+      dFdx.push_back(tmpEntry);
+
+      tmpEntry.val = std::complex<double>(1.0, 0.0);
+      tmpEntry.row_lid = bi.li_Bra;
+      tmpEntry.col_lid = bi.ABraEquPosNodeOffset;
+      dFdx.push_back(tmpEntry);
+
+      tmpEntry.val = std::complex<double>(-1.0, 0.0);
+      tmpEntry.row_lid = bi.li_Bra;
+      tmpEntry.col_lid = bi.ABraEquNegNodeOffset;
+      dFdx.push_back(tmpEntry);
+
+      for (int k = 0; k < bi.expNumVars; ++k)
+      {
+        tmpEntry.val = std::complex<double>(-bi.expVarDerivs[k], 0.0);
+        tmpEntry.row_lid = bi.li_Bra;
+        tmpEntry.col_lid = bi.ABraEquExpVarOffsets[k];
+        dFdx.push_back(tmpEntry);
+      }
+    }
+    else
+    {
+      for (int k = 0; k < bi.expNumVars; ++k)
+      {
+        tmpEntry.val = std::complex<double>(bi.expVarDerivs[k] * bi.multiplicityFactor, 0.0);
+        tmpEntry.row_lid = bi.li_Pos;
+        tmpEntry.col_lid = bi.APosEquExpVarOffsets[k];
+        dFdx.push_back(tmpEntry);
+
+        tmpEntry.val = std::complex<double>(-bi.expVarDerivs[k] * bi.multiplicityFactor, 0.0);
+        tmpEntry.row_lid = bi.li_Neg;
+        tmpEntry.col_lid = bi.ANegEquExpVarOffsets[k];
+        dFdx.push_back(tmpEntry);
+      }
+    }
+  }
+
   return true;
 }
 

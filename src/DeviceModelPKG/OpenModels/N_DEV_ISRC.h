@@ -151,7 +151,7 @@ private:
 
 public:
  
-  bool isLinearDevice() const { return true; }
+  bool isLinearDevice() const { return !freqVarDep; }
 
   void registerLIDs( const std::vector<int> & intLIDVecRef,
                      const std::vector<int> & extLIDVecRef);
@@ -247,6 +247,7 @@ private:
   bool firstTimeload;
 
   bool freqVarsLoaded;
+  bool freqVarDep;
   int size_;
   Teuchos::RCP<N_UTL_FFTInterface<std::vector<double> > > ftInterface_;
   std::vector<double> ftInData_, ftOutData_, iftInData_, iftOutData_;
@@ -336,10 +337,19 @@ public:
   // new DAE stuff:
   // new DAE load functions, residual:
   virtual bool loadDAEVectors (double * solVec, double * fVec, double * qVec, double * bVec,
-                               double * leadF, double * leadQ, double * junctionV);
+                               double * leadF, double * leadQ, double * junctionV)
+  { return loadDAEVectors(solVec, fVec, qVec, bVec, leadF, leadQ, junctionV, ALL); }
+  virtual bool loadDAEVectors (double * solVec, double * fVec, double * qVec, double * bVec,
+                               double * leadF, double * leadQ, double * junctionV, int loadType);
 
   // new DAE load functions, Jacobian:
   virtual bool loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx);
+  virtual bool loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int loadType) { return true; }
+
+  virtual bool loadFreqDAEVectors(double frequency,
+                                  std::complex<double>* solVec,
+                                  std::vector<Util::FreqVecEntry>& fVec,
+                                  std::vector<Util::FreqVecEntry>& bVec);
 
 private:
 

@@ -223,6 +223,7 @@ private:
   int                expNumVars;
   std::vector<double> expVarDerivs;
   bool solVarDep;
+  bool freqVarDep;
 
   // User-specified parameters:
   double      R;                      ///< Resistance (ohms)

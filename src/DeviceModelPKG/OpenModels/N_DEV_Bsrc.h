@@ -201,6 +201,7 @@ private:
   int ANegEquNegNodeOffset;
 
   bool newABM;
+  bool freqVarDep;
  // Local offset variables for all of the above index variables.
   double * fBraEquPosNodePtr;
   double * fBraEquNegNodePtr;
@@ -325,14 +326,29 @@ public:
     : DeviceMaster<Traits>(configuration, factory_block, ss1, do1)
   {}
 
-  virtual bool updateState (double * solVec, double * staVec, double * stoVec);
+  virtual bool updateState (double * solVec, double * staVec, double * stoVec)
+  { return updateState(solVec, staVec, stoVec, ALL); }
+  virtual bool updateState (double * solVec, double * staVec, double * stoVec, int loadType);
   virtual bool updateSecondaryState (double * staDeriv, double * stoVec);
 
   // load functions, residual:
-  virtual bool loadDAEVectors (double * solVec, double * fVec, double * qVec, double * bVec, double * leadF, double * leadQ, double * junctionV); 
+  virtual bool loadDAEVectors (double * solVec, double * fVec, double * qVec, double * bVec, double * leadF, double * leadQ, double * junctionV)
+  { return loadDAEVectors(solVec, fVec, qVec, bVec, leadF, leadQ, junctionV, ALL); }
+  virtual bool loadDAEVectors (double * solVec, double * fVec, double * qVec, double * bVec, double * leadF, double * leadQ, double * junctionV, int loadType);
 
   // load functions, Jacobian:
-  virtual bool loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx);
+  virtual bool loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx)
+  { return loadDAEMatrices(dFdx, dQdx, ALL); }
+  virtual bool loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int loadType);
+
+  virtual bool loadFreqDAEVectors(double frequency,
+                                  std::complex<double>* solVec,
+                                  std::vector<Util::FreqVecEntry>& fVec,
+                                  std::vector<Util::FreqVecEntry>& bVec);
+
+  virtual bool loadFreqDAEMatrices(double frequency,
+                                   std::complex<double>* solVec,
+                                   std::vector<Util::FreqMatEntry>& dFdx);
 };
 
 void registerDevice(const DeviceCountMap& deviceMap = DeviceCountMap(),

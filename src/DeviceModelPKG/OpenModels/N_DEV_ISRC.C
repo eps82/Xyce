@@ -52,6 +52,7 @@
 
 #include <N_LAS_Vector.h>
 #include <N_LAS_Matrix.h>
+#include <N_UTL_Expression.h>
 #include <N_UTL_FeatureTest.h>
 #include <N_UTL_ExtendedString.h>
 #include <N_UTL_HspiceBools.h>
@@ -332,7 +333,8 @@ Instance::Instance(
     ACPHASE(0.0),
     placeholder(0.0),
     firstTimeload(true),
-    freqVarsLoaded(false)
+    freqVarsLoaded(false),
+    freqVarDep(false)
 {
   numIntVars = 0;
   numExtVars = 2;
@@ -410,6 +412,28 @@ Instance::Instance(
   }
 
   processParams();
+
+  bool hasNonACFreqDep = false;
+  bool hasTimeOrSolDep = false;
+  for (std::vector<Depend>::const_iterator d = getDependentParams().begin();
+       d != getDependentParams().end(); ++d)
+  {
+    if (d->name != "ACMAG" && d->name != "ACPHASE" && d->expr->isFreqDependent())
+    {
+      hasNonACFreqDep = true;
+    }
+    if (d->numVars > 0 || d->expr->isTimeDependent())
+    {
+      hasTimeOrSolDep = true;
+    }
+  }
+  if (hasNonACFreqDep && !hasTimeOrSolDep &&
+      (TRANSIENTSOURCETYPE == _DC_DATA ||
+       TRANSIENTSOURCETYPE == _SIN_DATA ||
+       TRANSIENTSOURCETYPE == _PULSE_DATA))
+  {
+    freqVarDep = true;
+  }
 
   // Calculate any parameters specified as expressions:
 
@@ -644,8 +668,7 @@ bool Instance::loadFreqBVector (double frequency,
       {
 	if (frequency == 0.0 )
 	  tmpVal = std::complex<double> ( v0, 0);
-
-        if ( fabs(frequency - freq) < (frequency * tol  + tol ) )
+        else if ( fabs(frequency - freq) < (frequency * tol  + tol ) )
 	  tmpVal = std::complex<double> ( 0.5*mag*sin(phase), -0.5*mag*cos(phase) );
 
       }
@@ -1105,11 +1128,18 @@ Master::Master(
 // Creator       : Eric Keiter, SNL
 // Creation Date : 11/26/08
 //-----------------------------------------------------------------------------
-bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  double * bVec, double * leadF, double * leadQ, double * junctionV)
+bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  double * bVec, double * leadF, double * leadQ, double * junctionV, int loadType)
 {
+  if (loadType != ALL && loadType != NONLINEAR)
+  {
+    return true;
+  }
+
   for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
   {
     Instance & inst = *(*it);
+    if (loadType == NONLINEAR && inst.isLinearDevice())
+      continue;
 
     SourceData *dataPtr = inst.dcSourceData_; // by default assume the DC value.
 
@@ -1167,6 +1197,23 @@ bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  doub
 //-----------------------------------------------------------------------------
 bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx)
 {
+  return true;
+}
+
+bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
+                                std::vector<Util::FreqVecEntry>& fVec,
+                                std::vector<Util::FreqVecEntry>& bVec)
+{
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    Instance & inst = *(*it);
+    if (!inst.freqVarDep)
+      continue;
+
+    inst.freqVarsLoaded = false;
+    inst.loadFreqBVector(frequency, bVec);
+  }
+
   return true;
 }
 

@@ -4301,16 +4301,57 @@ bool DeviceMgr::updateFDIntermediateVars(double frequency,
 {
   bool bsuccess(true);
 
-  std::vector<Device*>::iterator iter;
-  std::vector<Device*>::iterator begin;
-  std::vector<Device*>::iterator end;
+  solState_.currFreq_ = frequency;
 
-  begin = devicePtrVec_.begin ();
-  end   = devicePtrVec_.end ();
-
-  for (iter=begin; iter!=end; ++iter)
+  GlobalParameterMap & globalParamMap = globals_.paramMap;
+  std::vector<Util::Expression> & globalExpressionsVec = globals_.expressionVec;
+  if ( !(globalExpressionsVec.empty()) )
   {
-    bsuccess &= (*iter)->updateFDIntermediateVars(frequency, freqSolVec);
+    int pos = 0;
+    for (std::vector<Util::Expression>::iterator globalExprIter = globalExpressionsVec.begin();
+         globalExprIter != globalExpressionsVec.end(); ++globalExprIter, ++pos)
+    {
+      if (globalExprIter->isFreqDependent())
+      {
+        double val;
+        if (globalExprIter->evaluateFunction(val))
+        {
+          globalParamMap[globals_.expNameVec[pos]] = val;
+        }
+      }
+    }
+  }
+
+  if (firstDependent_)
+  {
+    firstDependent_ = false;
+    setupDependentEntities();
+  }
+
+  if ( !(freqDepEntityPtrVec_.empty()) )
+  {
+    for (EntityVector::iterator it = freqDepEntityPtrVec_.begin();
+         it != freqDepEntityPtrVec_.end(); ++it)
+    {
+      bool changed = (*it)->updateFreqDependentParameters();
+      if (changed)
+      {
+        (*it)->processParams();
+        (*it)->processInstanceParams();
+      }
+    }
+  }
+
+  if (freqSolVec != 0)
+  {
+    std::vector<Device*>::iterator iter;
+    std::vector<Device*>::iterator begin = devicePtrVec_.begin();
+    std::vector<Device*>::iterator end   = devicePtrVec_.end();
+
+    for (iter=begin; iter!=end; ++iter)
+    {
+      bsuccess &= (*iter)->updateFDIntermediateVars(frequency, freqSolVec);
+    }
   }
 
   return bsuccess;

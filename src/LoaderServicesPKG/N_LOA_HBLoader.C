@@ -915,10 +915,15 @@ bool HBLoader::loadDAEVectors( Linear::Vector * Xf,
   freqBVector_.resize(M+1);
   freqDFDXMatrix_.resize(M+1);
 
-  if ( !freqLoadAnalysisDone_ )
+  if ( !freqLoadAnalysisDone_ || hbOsc_ )
   {
+    double savedCurrFreq = deviceManager_.getSolverState().currFreq_;
+
     for (int i = 0; i <= M; i++)
     {
+      freqBVector_[i].clear();
+      freqDFDXMatrix_[i].clear();
+
       double freq = freqs_[M + i] * fScalar;
 
       // Copy values from Xf to Xf_complex vector for solver.
@@ -949,7 +954,7 @@ bool HBLoader::loadDAEVectors( Linear::Vector * Xf,
       // Perform some analysis of nonzero entries for the first harmonic, reuse for other harmonics.
       // This method will determine local and nonlocal nonzero rows, as well as communication PIDs.
       // NOTE:  This method will remove the row entries associated with the ground node. 
-      if ( i == 0 )
+      if ( !freqLoadAnalysisDone_ && i == 0 )
       {
         compNZRowsAndCommPIDs( tmpFreqFVector, freqBVector_[i] );
       }
@@ -971,6 +976,9 @@ bool HBLoader::loadDAEVectors( Linear::Vector * Xf,
       consolidateMatrixEntries( freqNZLocalRows_, freqDFDXMatrix_[i], newFreqDFDXMatrix, false );
       freqDFDXMatrix_[i] = newFreqDFDXMatrix;
     }
+
+    // Restore solver state frequency and frequency-dependent device parameters.
+    Teuchos::rcp_dynamic_cast<CktLoader>(appLoaderPtr_)->updateFDIntermediateVars( savedCurrFreq, 0 );
 
     // Create the permuted B vector to add to the transformed time-domain B vector.
     createPermFreqBVector( freqBVector_, permFreqBVector_ );

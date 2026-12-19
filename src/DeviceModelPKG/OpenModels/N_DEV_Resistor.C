@@ -295,6 +295,7 @@ Instance::Instance(
     expPtr(0),
     expNumVars(0),
     solVarDep(false),
+    freqVarDep(false),
     R(0.0),
     multiplicityFactor(1.0),
     factor(1.0),
@@ -387,6 +388,26 @@ Instance::Instance(
     }
   }
 
+  bool hasFreqDep = false;
+  bool hasTimeOrSolDep = solVarDep;
+  for (std::vector<Depend>::const_iterator d = getDependentParams().begin();
+       d != getDependentParams().end(); ++d)
+  {
+    if (d->expr->isFreqDependent())
+      hasFreqDep = true;
+    if (d->numVars > 0 || d->expr->isTimeDependent())
+      hasTimeOrSolDep = true;
+  }
+  for (std::vector<Depend>::const_iterator d = model_.getDependentParams().begin();
+       d != model_.getDependentParams().end(); ++d)
+  {
+    if (d->expr->isFreqDependent())
+      hasFreqDep = true;
+    if (d->numVars > 0 || d->expr->isTimeDependent())
+      hasTimeOrSolDep = true;
+  }
+  freqVarDep = hasFreqDep && !hasTimeOrSolDep;
+
   // Calculate any parameters specified as expressions
   updateDependentParameters();
 
@@ -405,7 +426,7 @@ Instance::Instance(
 //-----------------------------------------------------------------------------
 bool Instance::isLinearDevice() const
 {
-  if( loadLeadCurrent )
+  if( loadLeadCurrent || freqVarDep )
   {
     return false;
   }
@@ -423,10 +444,19 @@ bool Instance::isLinearDevice() const
       int expNumGlobal = d->numGlobals;
       Util::Expression* expPtr = d->expr;
 
-      if (expNumVars > 0 || expPtr->isTimeDependent() || expNumGlobal > 0 )
+      if (expNumVars > 0 || expPtr->isTimeDependent() || expPtr->isFreqDependent() || expNumGlobal > 0 )
       {
         return false;
       }
+    }
+  }
+
+  const std::vector<Depend> & modDepVec = const_cast<Xyce::Device::Resistor::Model&>(model_).getDependentParams();
+  for (std::vector<Depend>::const_iterator d = modDepVec.begin(); d != modDepVec.end(); ++d)
+  {
+    if (d->numVars > 0 || d->expr->isTimeDependent() || d->expr->isFreqDependent() || d->numGlobals > 0)
+    {
+      return false;
     }
   }
 
@@ -1213,10 +1243,11 @@ bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  doub
 {
   InstanceVector::const_iterator it, end;
 
+  int origLoadType = loadType;
   if (loadType == LINEAR_FREQ)
     loadType = LINEAR;
 
-  if (!separateInstances_ && ( loadType == LINEAR || loadType == NONLINEAR ))
+  if (!separateInstances_ && ( loadType == LINEAR || loadType == NONLINEAR || loadType == NONLINEAR_FREQ ))
   {
     separateInstanceTypes(linearInstances_, nonlinearInstances_);
     separateInstances_ = true;
@@ -1232,11 +1263,6 @@ bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  doub
     it = linearInstances_.begin();
     end = linearInstances_.end();
   }
-//  else if (loadType == LINEAR_FREQ)
-//  {
-//    it = linearInstances_.begin();
-//    end = linearInstances_.begin();
-//  }
   else
   {
     it = nonlinearInstances_.begin();
@@ -1246,6 +1272,8 @@ bool Master::loadDAEVectors (double * solVec, double * fVec, double *qVec,  doub
   for ( ; it != end; ++it )
   {
     Instance & ri = *(*it);
+    if (origLoadType == NONLINEAR_FREQ && ri.freqVarDep)
+      continue;
 
     if (ri.solVarDep)
     {
@@ -1307,10 +1335,11 @@ bool Master::loadDAEMatrices(Linear::Matrix & dFdx, Linear::Matrix & dQdx, int l
 {
   InstanceVector::const_iterator it, end;
 
+  int origLoadType = loadType;
   if (loadType == LINEAR_FREQ)
     loadType = LINEAR;
 
-  if (!separateInstances_ && ( loadType == LINEAR || loadType == NONLINEAR ))
+  if (!separateInstances_ && ( loadType == LINEAR || loadType == NONLINEAR || loadType == NONLINEAR_FREQ ))
   {
     separateInstanceTypes(linearInstances_, nonlinearInstances_);
     separateInstances_ = true;
@@ -1326,12 +1355,6 @@ bool Master::loadDAEMatrices(Linear::Matrix & dFdx, Linear::Matrix & dQdx, int l
     it = linearInstances_.begin();
     end = linearInstances_.end();
   }
-//  else if (loadType == LINEAR_FREQ)
-//  {
-//    // Don't do anything, this is a frequency domain load
-//    it = linearInstances_.begin();
-//    end = linearInstances_.begin();
-//  }
   else
   {
     it = nonlinearInstances_.begin();
@@ -1341,6 +1364,8 @@ bool Master::loadDAEMatrices(Linear::Matrix & dFdx, Linear::Matrix & dQdx, int l
   for ( ; it != end; ++it )
   {
     Instance & ri = *(*it);
+    if (origLoadType == NONLINEAR_FREQ && ri.freqVarDep)
+      continue;
 
 #ifndef Xyce_NONPOINTER_MATRIX_LOAD
     *(ri.f_PosEquPosNodePtr) += ri.G;
@@ -1381,31 +1406,28 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
                                 std::vector<Util::FreqVecEntry>& fVec,
                                 std::vector<Util::FreqVecEntry>& bVec)
 {
-/*
-  InstanceVector::const_iterator it, end;
-  
-  it = linearInstances_.begin();
-  end = linearInstances_.end();
+  InstanceVector::const_iterator it = getInstanceBegin();
+  InstanceVector::const_iterator end = getInstanceEnd();
 
   Util::FreqVecEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & ri = *(*it);
+    if (!ri.freqVarDep)
+      continue;
 
-    std::complex<double> tmpVal = (solVec[ri.li_Pos]-solVec[ri.li_Neg])*ri.G;
+    std::complex<double> tmpVal = (solVec[ri.li_Pos] - solVec[ri.li_Neg]) * ri.G;
 
-    // Add RHS vector element for the positive circuit node KCL equ.
     tmpEntry.val = tmpVal;
     tmpEntry.lid = ri.li_Pos;
     fVec.push_back(tmpEntry);
 
-    // Add RHS vector element for the negative circuit node KCL equ.
     tmpEntry.val = -tmpVal;
     tmpEntry.lid = ri.li_Neg;
     fVec.push_back(tmpEntry);
   }
-*/
+
   return true;
 }
 
@@ -1413,18 +1435,17 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
 bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec, 
                                  std::vector<Util::FreqMatEntry>& dFdx)
 {
-  InstanceVector::const_iterator it, end;
-/*  
-  it = linearInstances_.begin();
-  end = linearInstances_.end();
+  InstanceVector::const_iterator it = getInstanceBegin();
+  InstanceVector::const_iterator end = getInstanceEnd();
 
   Util::FreqMatEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & ri = *(*it);
+    if (!ri.freqVarDep)
+      continue;
 
-    // Add RHS vector element for the positive circuit node KCL equ.
     tmpEntry.val = std::complex<double>(ri.G, 0.0);
     tmpEntry.row_lid = ri.li_Pos;
     tmpEntry.col_lid = ri.APosEquPosNodeOffset;
@@ -1434,7 +1455,6 @@ bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
     tmpEntry.col_lid = ri.ANegEquNegNodeOffset;
     dFdx.push_back(tmpEntry);
 
-    // Add RHS vector element for the negative circuit node KCL equ.
     tmpEntry.val = std::complex<double>(-ri.G, 0.0);
     tmpEntry.row_lid = ri.li_Pos;
     tmpEntry.col_lid = ri.APosEquNegNodeOffset;
@@ -1444,7 +1464,7 @@ bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
     tmpEntry.col_lid = ri.ANegEquPosNodeOffset;
     dFdx.push_back(tmpEntry);
   }
-*/
+
   return true;
 }
 

@@ -186,7 +186,7 @@ public:
 
   bool isLinearDevice() const 
   { 
-    if (loadLeadCurrent)
+    if (loadLeadCurrent || freqVarDep || z0FreqDep)
     {
       return false;
     }
@@ -355,6 +355,8 @@ private:
 
                    
   bool freqVarsLoaded;
+  bool freqVarDep;
+  bool z0FreqDep;
   int size_;
   Teuchos::RCP<N_UTL_FFTInterface<std::vector<double> > > ftInterface_;
   std::vector<double> ftInData_, ftOutData_, iftInData_, iftOutData_;
@@ -465,6 +467,15 @@ public:
   virtual bool loadDAEMatrices(Linear::Matrix & dFdx, Linear::Matrix & dQdx)
     { return loadDAEMatrices( dFdx, dQdx, ALL ); }
   virtual bool loadDAEMatrices(Linear::Matrix & dFdx, Linear::Matrix & dQdx, int loadType);
+
+  virtual bool loadFreqDAEVectors(double frequency,
+                                  std::complex<double>* solVec,
+                                  std::vector<Util::FreqVecEntry>& fVec,
+                                  std::vector<Util::FreqVecEntry>& bVec);
+
+  virtual bool loadFreqDAEMatrices(double frequency,
+                                   std::complex<double>* solVec,
+                                   std::vector<Util::FreqMatEntry>& dFdx);
 
 private:
   bool          HBSpecified_;
