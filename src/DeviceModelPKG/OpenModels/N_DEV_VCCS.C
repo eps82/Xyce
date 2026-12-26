@@ -703,20 +703,41 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int 
   return true;
 }
 
+void Master::separateFreqInstanceTypes()
+{
+  freqDepInstances_.clear();
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    if ((*it)->freqVarDep)
+    {
+      freqDepInstances_.push_back(*it);
+      if ((*it)->loadLeadCurrent)
+      {
+        UserWarning(*(*it)) << "Lead current / power output is not supported in Harmonic Balance for frequency-dependent device "
+                            << (*it)->getName() << " and will report zero; use a 0V voltage source in series to measure current";
+      }
+    }
+  }
+  separateFreqInstances_ = true;
+}
+
 bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
                                 std::vector<Util::FreqVecEntry>& fVec,
                                 std::vector<Util::FreqVecEntry>& bVec)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   Util::FreqVecEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & vi = *(*it);
-    if (!vi.freqVarDep)
-      continue;
 
     double gm = vi.Transconductance * vi.multiplicityFactor;
     std::complex<double> i0 = gm * (solVec[vi.li_ContPos] - solVec[vi.li_ContNeg]);
@@ -736,16 +757,19 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
 bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
                                  std::vector<Util::FreqMatEntry>& dFdx)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   Util::FreqMatEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & vi = *(*it);
-    if (!vi.freqVarDep)
-      continue;
 
     double gm = vi.Transconductance * vi.multiplicityFactor;
 

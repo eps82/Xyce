@@ -1402,20 +1402,41 @@ bool Master::loadDAEMatrices(Linear::Matrix & dFdx, Linear::Matrix & dQdx, int l
 }
 
 
+void Master::separateFreqInstanceTypes()
+{
+  freqDepInstances_.clear();
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    if ((*it)->freqVarDep)
+    {
+      freqDepInstances_.push_back(*it);
+      if ((*it)->loadLeadCurrent)
+      {
+        UserWarning(*(*it)) << "Lead current / power output is not supported in Harmonic Balance for frequency-dependent device "
+                            << (*it)->getName() << " and will report zero; use a 0V voltage source in series to measure current";
+      }
+    }
+  }
+  separateFreqInstances_ = true;
+}
+
 bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec, 
                                 std::vector<Util::FreqVecEntry>& fVec,
                                 std::vector<Util::FreqVecEntry>& bVec)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   Util::FreqVecEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & ri = *(*it);
-    if (!ri.freqVarDep)
-      continue;
 
     std::complex<double> tmpVal = (solVec[ri.li_Pos] - solVec[ri.li_Neg]) * ri.G;
 
@@ -1435,16 +1456,19 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
 bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec, 
                                  std::vector<Util::FreqMatEntry>& dFdx)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   Util::FreqMatEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & ri = *(*it);
-    if (!ri.freqVarDep)
-      continue;
 
     tmpEntry.val = std::complex<double>(ri.G, 0.0);
     tmpEntry.row_lid = ri.li_Pos;

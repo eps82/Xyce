@@ -876,6 +876,12 @@ bool AC::doInit()
 
   if  (sparcalc_ )
   {
+    if (deviceManager_.hasFreqDependentPortZ0())
+    {
+      Report::UserError0() << "Frequency-dependent port impedance Z0 is not supported in .LIN S-parameter extraction";
+      return false;
+    }
+
     std::vector<int> tempVec;
     std::vector<double> tempZ0s;
 
@@ -972,6 +978,11 @@ bool AC::doLoopProcess()
 
   if(sensFlag_)
   {
+    if (deviceManager_.hasFreqDependentExpressions(true))
+    {
+      Report::UserError0() << "AC sensitivity analysis (.SENS) is not supported when frequency-dependent expressions are present";
+      return false;
+    }
     precomputeDCsensitivities_ ();
   }
 

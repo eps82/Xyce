@@ -215,6 +215,7 @@ public:
 
   bool modelFlag;
   bool bsourceFlag;
+  bool linearCCSourceFlag;
   bool offFlag;
   bool off;
 };

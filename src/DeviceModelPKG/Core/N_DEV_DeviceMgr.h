@@ -296,6 +296,10 @@ public:
     return isLinearSystem_;
   }
 
+  bool hasFreqDependentExpressions(bool includeACOnlyParams = true) const;
+  bool validateHBExpressions() const;
+  bool hasFreqDependentPortZ0() const;
+
   bool isPDESystem()
   {
     return solState_.isPDESystem_;
@@ -712,6 +716,7 @@ private:
   // analysis options  (for now bools that say what type of "." line was present in netlist)
   bool                          ACSpecified_;
   bool                          HBSpecified_;
+  bool                          tranFreqExprWarned_;
 
   bool                          SAMPLINGSpecified_;
   bool                          ESSpecified_;

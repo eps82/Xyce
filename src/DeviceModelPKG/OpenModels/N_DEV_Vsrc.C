@@ -425,7 +425,8 @@ Instance::Instance(
     Z0given (false),
     freqVarsLoaded(false),
     freqVarDep(false),
-    z0FreqDep(false)
+    z0FreqDep(false),
+    hasNonACFreqDep_(false)
 {
   numIntVars   = 1;
   numExtVars   = 2;
@@ -535,6 +536,7 @@ Instance::Instance(
       hasTimeOrSolDep = true;
     }
   }
+  hasNonACFreqDep_ = hasNonACFreqDep;
   if (hasNonACFreqDep && !hasTimeOrSolDep &&
       (TRANSIENTSOURCETYPE == _DC_DATA ||
        TRANSIENTSOURCETYPE == _SIN_DATA ||
@@ -1337,7 +1339,8 @@ Master::Master(
   : DeviceMaster<Traits>(configuration, factory_block, solver_state, device_options),
     HBSpecified_(factory_block.deviceManager_.getHBSpecified()),
     ACSpecified_(factory_block.deviceManager_.getACSpecified()),
-    separateInstances_(false)
+    separateInstances_(false),
+    separateFreqInstances_(false)
   {}
 
 //-----------------------------------------------------------------------------
@@ -1507,20 +1510,36 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int 
   return true;
 }
 
+void Master::separateFreqInstanceTypes()
+{
+  freqDepInstances_.clear();
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    if ((*it)->freqVarDep)
+    {
+      freqDepInstances_.push_back(*it);
+    }
+  }
+  separateFreqInstances_ = true;
+}
+
 bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
                                 std::vector<Util::FreqVecEntry>& fVec,
                                 std::vector<Util::FreqVecEntry>& bVec)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   Util::FreqVecEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & vi = *(*it);
-    if (!vi.freqVarDep)
-      continue;
 
     std::complex<double> srcCurrent = solVec[vi.li_Bra];
     std::complex<double> srcDrop = solVec[vi.li_Pos] - solVec[vi.li_Neg];
@@ -1550,16 +1569,19 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
 bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
                                  std::vector<Util::FreqMatEntry>& dFdx)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   Util::FreqMatEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & vi = *(*it);
-    if (!vi.freqVarDep)
-      continue;
 
     tmpEntry.val = std::complex<double>(1.0, 0.0);
     tmpEntry.row_lid = vi.li_Pos;

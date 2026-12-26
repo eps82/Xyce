@@ -96,6 +96,7 @@ private:
 
 public:
   bool isLinearDevice() const;
+  virtual bool isFreqDependentSupportedInHB() const { return freqVarDep; }
 
   void registerLIDs( const std::vector<int> & intLIDVecRef,
                      const std::vector<int> & extLIDVecRef );
@@ -255,7 +256,8 @@ public:
      const SolverState & ss1,
      const DeviceOptions & do1)
     : DeviceMaster<Traits>(configuration, factory_block, ss1, do1),
-    separateInstances_(false)
+    separateInstances_(false),
+    separateFreqInstances_(false)
   {}
 
   virtual bool updateState (double * solVec, double * staVec, double * stoVec);
@@ -283,8 +285,11 @@ public:
 
 private:
   bool separateInstances_;
+  bool separateFreqInstances_;
+  void separateFreqInstanceTypes();
   InstanceVector      linearInstances_;            ///< List of owned linear voltage source instances
   InstanceVector      nonlinearInstances_;         ///< List of owned nonlinear voltage source instances
+  InstanceVector      freqDepInstances_;
 };
 
 void registerDevice(const DeviceCountMap& deviceMap, const std::set<int>& levelSet);

@@ -1023,6 +1023,7 @@ bool DeviceBlock::extractBehavioralDeviceData( const TokenVector & parsedInputLi
   else if (deviceType == "F" || deviceType == "H")
   {
     // Linear F or H conversion to B-source.
+    deviceData_.getDevBlock().linearCCSourceFlag = true;
     if (parsedInputLine.size() < 5)
     {
       Report::UserError().at(getNetlistFilename(), parsedInputLine[0].lineNumber_)

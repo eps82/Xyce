@@ -334,7 +334,8 @@ Instance::Instance(
     placeholder(0.0),
     firstTimeload(true),
     freqVarsLoaded(false),
-    freqVarDep(false)
+    freqVarDep(false),
+    hasNonACFreqDep_(false)
 {
   numIntVars = 0;
   numExtVars = 2;
@@ -427,6 +428,7 @@ Instance::Instance(
       hasTimeOrSolDep = true;
     }
   }
+  hasNonACFreqDep_ = hasNonACFreqDep;
   if (hasNonACFreqDep && !hasTimeOrSolDep &&
       (TRANSIENTSOURCETYPE == _DC_DATA ||
        TRANSIENTSOURCETYPE == _SIN_DATA ||
@@ -1117,7 +1119,8 @@ Master::Master(
   const DeviceOptions & device_options)
   : DeviceMaster<Traits>(configuration, factory_block, solver_state, device_options),
     HBSpecified_(factory_block.deviceManager_.getHBSpecified()),
-    ACSpecified_(factory_block.deviceManager_.getACSpecified())
+    ACSpecified_(factory_block.deviceManager_.getACSpecified()),
+    separateFreqInstances_(false)
 {}
 
 //-----------------------------------------------------------------------------
@@ -1200,15 +1203,36 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx)
   return true;
 }
 
+void Master::separateFreqInstanceTypes()
+{
+  freqDepInstances_.clear();
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    if ((*it)->freqVarDep)
+    {
+      freqDepInstances_.push_back(*it);
+      if ((*it)->loadLeadCurrent)
+      {
+        UserWarning(*(*it)) << "Lead current / power output is not supported in Harmonic Balance for frequency-dependent device "
+                            << (*it)->getName() << " and will report zero; use a 0V voltage source in series to measure current";
+      }
+    }
+  }
+  separateFreqInstances_ = true;
+}
+
 bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
                                 std::vector<Util::FreqVecEntry>& fVec,
                                 std::vector<Util::FreqVecEntry>& bVec)
 {
-  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  for (InstanceVector::const_iterator it = freqDepInstances_.begin(); it != freqDepInstances_.end(); ++it)
   {
     Instance & inst = *(*it);
-    if (!inst.freqVarDep)
-      continue;
 
     inst.freqVarsLoaded = false;
     inst.loadFreqBVector(frequency, bVec);

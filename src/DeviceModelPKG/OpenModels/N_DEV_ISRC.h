@@ -152,6 +152,7 @@ private:
 public:
  
   bool isLinearDevice() const { return !freqVarDep; }
+  virtual bool isFreqDependentSupportedInHB() const { return freqVarDep || !hasNonACFreqDep_; }
 
   void registerLIDs( const std::vector<int> & intLIDVecRef,
                      const std::vector<int> & extLIDVecRef);
@@ -248,6 +249,7 @@ private:
 
   bool freqVarsLoaded;
   bool freqVarDep;
+  bool hasNonACFreqDep_;
   int size_;
   Teuchos::RCP<N_UTL_FFTInterface<std::vector<double> > > ftInterface_;
   std::vector<double> ftInData_, ftOutData_, iftInData_, iftOutData_;
@@ -355,6 +357,9 @@ private:
 
   bool          HBSpecified_;
   bool          ACSpecified_;
+  bool          separateFreqInstances_;
+  void          separateFreqInstanceTypes();
+  InstanceVector freqDepInstances_;
 };
 
 void registerDevice(const DeviceCountMap& deviceMap, const std::set<int>& levelSet);

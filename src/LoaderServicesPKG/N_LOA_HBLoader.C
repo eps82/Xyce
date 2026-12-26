@@ -915,7 +915,7 @@ bool HBLoader::loadDAEVectors( Linear::Vector * Xf,
   freqBVector_.resize(M+1);
   freqDFDXMatrix_.resize(M+1);
 
-  if ( !freqLoadAnalysisDone_ || hbOsc_ )
+  if ( !freqLoadAnalysisDone_ )
   {
     double savedCurrFreq = deviceManager_.getSolverState().currFreq_;
 

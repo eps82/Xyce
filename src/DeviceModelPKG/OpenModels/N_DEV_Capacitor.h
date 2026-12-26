@@ -148,6 +148,7 @@ private:
 
 public:
   bool isLinearDevice() const;
+  virtual bool isFreqDependentSupportedInHB() const { return freqVarDep; }
   void registerLIDs( const std::vector<int> & intLIDVecRef, const std::vector<int> & extLIDVecRef );
   void registerStateLIDs( const std::vector<int> & staLIDVecRef );
   void registerStoreLIDs( const std::vector<int> & stoLIDVecRef );
@@ -320,6 +321,7 @@ private:
 public:
   bool processParams ();
   bool processInstanceParams ();
+  virtual bool isFreqDependentSupportedInHB() const { return true; }
   virtual void forEachInstance(DeviceInstanceOp &op) const /* override */;
 
   virtual std::ostream &printOutInstances(std::ostream &os) const;
@@ -394,7 +396,8 @@ public:
      const SolverState &       ss1,
      const DeviceOptions &     do1)
     : DeviceMaster<Traits>(configuration, factory_block, ss1, do1),
-      separateInstances_(false)
+      separateInstances_(false),
+      separateFreqInstances_(false)
   {}
 
   virtual bool updateState (double * solVec, double * staVec, double * stoVec)
@@ -423,8 +426,11 @@ public:
 
   private:
   bool separateInstances_;
+  bool separateFreqInstances_;
+  void separateFreqInstanceTypes();
   InstanceVector      linearInstances_;            ///< List of owned linear capacitor instances
   InstanceVector      nonlinearInstances_;         ///< List of owned nonlinear capacitor instances
+  InstanceVector      freqDepInstances_;           ///< List of owned frequency-dependent linear capacitor instances
 };
 
 void registerDevice(const DeviceCountMap& deviceMap = DeviceCountMap(),

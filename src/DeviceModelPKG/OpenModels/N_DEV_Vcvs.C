@@ -760,20 +760,36 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int 
   return true;
 }
 
+void Master::separateFreqInstanceTypes()
+{
+  freqDepInstances_.clear();
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    if ((*it)->freqVarDep)
+    {
+      freqDepInstances_.push_back(*it);
+    }
+  }
+  separateFreqInstances_ = true;
+}
+
 bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
                                 std::vector<Util::FreqVecEntry>& fVec,
                                 std::vector<Util::FreqVecEntry>& bVec)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   Util::FreqVecEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & vi = *(*it);
-    if (!vi.freqVarDep)
-      continue;
 
     std::complex<double> v_pos = solVec[vi.li_Pos];
     std::complex<double> v_neg = solVec[vi.li_Neg];
@@ -801,16 +817,19 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
 bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
                                  std::vector<Util::FreqMatEntry>& dFdx)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   Util::FreqMatEntry tmpEntry;
 
   for ( ; it != end; ++it )
   {
     Instance & vi = *(*it);
-    if (!vi.freqVarDep)
-      continue;
 
     tmpEntry.val = std::complex<double>(1.0, 0.0);
     tmpEntry.row_lid = vi.li_Pos;

@@ -241,7 +241,26 @@ Instance::Instance(
     if (d->expr->isTimeDependent())
       hasTimeDep = true;
   }
-  freqVarDep = (Exp_ptr != 0 && hasFreqDep && !hasTimeDep && expNumDdt == 0 && !newABM && expNumVars > 0);
+
+  bool gainSolDep = false;
+  if (IB.linearCCSourceFlag && Exp_ptr != 0 && hasFreqDep)
+  {
+    std::string exprStr = Exp_ptr->get_expression();
+    std::size_t pos = exprStr.rfind(" * I(");
+    if (pos != std::string::npos)
+    {
+      std::size_t startPos = (!exprStr.empty() && exprStr[0] == '{') ? 1 : 0;
+      std::string gainStr = exprStr.substr(startPos, pos - startPos);
+      Util::Expression gainExp(Exp_ptr->getGroup(), gainStr);
+      gainSolDep = gainExp.isSolutionDependent();
+    }
+    else
+    {
+      gainSolDep = true;
+    }
+  }
+  freqVarDep = (IB.linearCCSourceFlag && Exp_ptr != 0 && hasFreqDep && !hasTimeDep &&
+                expNumDdt == 0 && !newABM && expNumVars == 1 && !gainSolDep);
 
   if( jacStamp.empty() )
   {
@@ -1263,17 +1282,38 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int 
   return true;
 }
 
+void Master::separateFreqInstanceTypes()
+{
+  freqDepInstances_.clear();
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    if ((*it)->freqVarDep)
+    {
+      freqDepInstances_.push_back(*it);
+      if (!(*it)->isVSRC && (*it)->loadLeadCurrent)
+      {
+        UserWarning(*(*it)) << "Lead current / power output is not supported in Harmonic Balance for frequency-dependent device "
+                            << (*it)->getName() << " and will report zero; use a 0V voltage source in series to measure current";
+      }
+    }
+  }
+  separateFreqInstances_ = true;
+}
+
 bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
                                 std::vector<Util::FreqVecEntry>& fVec,
                                 std::vector<Util::FreqVecEntry>& bVec)
 {
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
   Util::FreqVecEntry tmpEntry;
 
-  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  for (InstanceVector::const_iterator it = freqDepInstances_.begin(); it != freqDepInstances_.end(); ++it)
   {
     Instance & bi = *(*it);
-    if (!bi.freqVarDep)
-      continue;
 
     double evalVal = 0.0;
     bi.Exp_ptr->evaluate(evalVal, bi.expVarDerivs);
@@ -1319,13 +1359,16 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
 bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
                                  std::vector<Util::FreqMatEntry>& dFdx)
 {
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
   Util::FreqMatEntry tmpEntry;
 
-  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  for (InstanceVector::const_iterator it = freqDepInstances_.begin(); it != freqDepInstances_.end(); ++it)
   {
     Instance & bi = *(*it);
-    if (!bi.freqVarDep)
-      continue;
 
     double evalVal = 0.0;
     bi.Exp_ptr->evaluate(evalVal, bi.expVarDerivs);

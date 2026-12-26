@@ -209,6 +209,7 @@ public:
   }
 
   virtual void setupPointers() /* override */;
+  virtual bool isFreqDependentSupportedInHB() const /* override */ { return freqVarDep; }
 
 private:
   static std::vector< std::vector<int> >  jacStamp; ///< All Resistor instances have a common Jacobian Stamp, except when solution dependent
@@ -347,6 +348,7 @@ public:
 
   virtual bool processParams() /* override */;
   virtual bool processInstanceParams() /* override */;
+  virtual bool isFreqDependentSupportedInHB() const /* override */ { return true; }
 
 private:
   InstanceVector      instanceContainer;            ///< List of owned resistor instances
@@ -414,7 +416,8 @@ public:
      const SolverState &       solver_state,
      const DeviceOptions &     device_options)
     : DeviceMaster<Traits>(configuration, factory_block, solver_state, device_options),
-      separateInstances_(false)
+      separateInstances_(false),
+      separateFreqInstances_(false)
   {}
 
   virtual bool updateState(double * solVec, double * staVec, double * stoVec)
@@ -459,7 +462,10 @@ public:
   private:
     InstanceVector      linearInstances_;            ///< List of owned linear resistor instances
     InstanceVector      nonlinearInstances_;         ///< List of owned nonlinear resistor instances
+    InstanceVector      freqDepInstances_;           ///< List of owned frequency-dependent linear resistor instances
     bool separateInstances_;
+    bool separateFreqInstances_;
+    void separateFreqInstanceTypes();
 };
 
 void registerDevice(const DeviceCountMap& deviceMap = DeviceCountMap(),

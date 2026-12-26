@@ -232,6 +232,8 @@ private:
   bool useStartupICs_;
 // Transient assisted HB.
   int taHB_;
+  bool taHBGiven_;
+  bool freqExprWarned_;
 
   bool hbOsc_;
 

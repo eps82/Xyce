@@ -182,6 +182,7 @@ InstanceBlock::InstanceBlock (const std::string &name)
     numStateVars(0),
     modelFlag(0),
     bsourceFlag(0),
+    linearCCSourceFlag(0),
     offFlag(0),
     off(0)
 {
@@ -206,6 +207,7 @@ InstanceBlock::InstanceBlock (const InstanceBlock &right)
     numStateVars(right.numStateVars),
     modelFlag (right.modelFlag),
     bsourceFlag(right.bsourceFlag),
+    linearCCSourceFlag(right.linearCCSourceFlag),
     offFlag   (right.offFlag),
     off       (right.off)
 {}
@@ -242,6 +244,7 @@ InstanceBlock & InstanceBlock::operator=(const InstanceBlock &right)
     numStateVars= right.numStateVars;
     modelFlag = right.modelFlag;
     bsourceFlag= right.bsourceFlag;
+    linearCCSourceFlag = right.linearCCSourceFlag;
     offFlag   = right.offFlag;
     off       = right.off;
     netlistLocation_  = right.netlistLocation_;
@@ -269,6 +272,7 @@ void InstanceBlock::clear ()
   numStateVars = 0;
   modelFlag  = 0;
   bsourceFlag = 0;
+  linearCCSourceFlag = 0;
   offFlag    = 0;
   off        = 0;
   netlistLocation_ = NetlistLocation();
@@ -297,6 +301,7 @@ std::ostream& operator<<(std::ostream & os, const InstanceBlock & ib)
   os << " # State Vars: " << ib.numStateVars << std::endl;
   os << " modelFlag: " << ib.modelFlag << std::endl;
   os << " bsourceFlag: " << ib.bsourceFlag << std::endl;
+  os << " linearCCSourceFlag: " << ib.linearCCSourceFlag << std::endl;
   os << " offFlag: " << ib.offFlag << std::endl;
   os << " off: " << ib.off << std::endl;
   os << " netlistLocation_: " << ib.netlistLocation_ << std::endl;
@@ -530,6 +535,9 @@ Pack<Device::InstanceBlock>::packedByteCount(const Device::InstanceBlock &instan
   //----- count bsourceFlag
   byteCount += sizeof(int);
 
+  //----- count linearCCSourceFlag
+  byteCount += sizeof(int);
+
   //----- count offFlag
   byteCount += sizeof(int);
 
@@ -600,6 +608,10 @@ Pack<Device::InstanceBlock>::pack(const Device::InstanceBlock &instance_block, c
 
   //----- pack bsourceFlag
   i = instance_block.bsourceFlag;
+  comm->pack(&i, 1, buf, bsize, pos );
+
+  //----- pack linearCCSourceFlag
+  i = instance_block.linearCCSourceFlag;
   comm->pack(&i, 1, buf, bsize, pos );
 
   //----- pack offFlag
@@ -684,6 +696,10 @@ Pack<Device::InstanceBlock>::unpack(Device::InstanceBlock &instance_block, char 
   //----- unpack bsourceFlag
   comm->unpack( pB, bsize, pos, &i, 1 );
   instance_block.bsourceFlag = ( i != 0 );
+
+  //----- unpack linearCCSourceFlag
+  comm->unpack( pB, bsize, pos, &i, 1 );
+  instance_block.linearCCSourceFlag = ( i != 0 );
 
   //----- unpack offFlag
   comm->unpack( pB, bsize, pos, &i, 1 );

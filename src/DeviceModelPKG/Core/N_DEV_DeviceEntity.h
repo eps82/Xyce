@@ -213,6 +213,7 @@ public:
   bool updateSolutionDependentParameters ();
   bool updateTimeDependentParameters ();
   bool updateFreqDependentParameters ();
+  virtual bool isFreqDependentSupportedInHB() const { return false; }
 
   bool updateGlobalAndDependentParameters (
       bool globalParameterChanged,

@@ -132,6 +132,8 @@ HB::HB(
     saveIcData_(false),
     useStartupICs_(false),
     taHB_(1),
+    taHBGiven_(false),
+    freqExprWarned_(false),
     hbOsc_(false),
     refID_(-1),
     refNode_(""),
@@ -315,6 +317,36 @@ bool HB::doInit()
     Xyce::dout() << std::endl
                  << section_divider << std::endl
                  << "  HB::init()" << std::endl;
+
+  if (!deviceManager_.validateHBExpressions())
+  {
+    return false;
+  }
+
+  if (deviceManager_.hasFreqDependentExpressions(false))
+  {
+    if (hbOsc_)
+    {
+      Report::UserError0() << "Frequency-dependent expressions are not supported in autonomous/oscillator Harmonic Balance (HBOSC=1)";
+      return false;
+    }
+
+    if (!taHBGiven_ && taHB_ == 1)
+    {
+      taHB_ = 2;
+      analysisManager_.getOutputManagerAdapter().setTaHBSpecified(false);
+      if (!freqExprWarned_)
+      {
+        Report::UserWarning0() << "Frequency-dependent expressions detected in Harmonic Balance; automatically disabling Transient-Assisted HB startup (switching to DCOP initial guess, TAHB=2) because time-domain startup evaluates at freq=0. Set .OPTIONS HBINT TAHB=1 to force transient startup.";
+        freqExprWarned_ = true;
+      }
+    }
+    else if (taHBGiven_ && taHB_ == 1 && !freqExprWarned_)
+    {
+      Report::UserWarning0() << "Frequency-dependent expressions detected in Harmonic Balance with TAHB=1 explicitly enabled; transient startup evaluates frequency-dependent expressions at freq=0, which may produce non-causal or poor initial conditions.";
+      freqExprWarned_ = true;
+    }
+  }
 
   setDoubleDCOPEnabled(loader_.isPDESystem());
 
@@ -851,6 +883,7 @@ bool HB::setHBIntParams(const Util::OptionBlock & OB)
     }
     else if ( tag == "TAHB" )
     {
+      taHBGiven_ = true;
       taHB_ = iterPL->getImmutableValue<int>();
        if (taHB_ != 1)
          analysisManager_.getOutputManagerAdapter().setTaHBSpecified(false);

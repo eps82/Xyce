@@ -2394,12 +2394,35 @@ bool Master::loadDAEMatrices (Linear::Matrix & dFdx, Linear::Matrix & dQdx, int 
   return true;
 }
 
+void Master::separateFreqInstanceTypes()
+{
+  freqDepInstances_.clear();
+  for (InstanceVector::const_iterator it = getInstanceBegin(); it != getInstanceEnd(); ++it)
+  {
+    if ((*it)->freqVarDep)
+    {
+      freqDepInstances_.push_back(*it);
+      if ((*it)->loadLeadCurrent)
+      {
+        UserWarning(*(*it)) << "Lead current / power output is not supported in Harmonic Balance for frequency-dependent device "
+                            << (*it)->getName() << " and will report zero; use a 0V voltage source in series to measure current";
+      }
+    }
+  }
+  separateFreqInstances_ = true;
+}
+
 bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
                                 std::vector<Util::FreqVecEntry>& fVec,
                                 std::vector<Util::FreqVecEntry>& bVec)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   double omega = 2.0 * M_PI * frequency;
   Util::FreqVecEntry tmpEntry;
@@ -2407,8 +2430,6 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
   for ( ; it != end; ++it )
   {
     Instance & ci = *(*it);
-    if (!ci.freqVarDep)
-      continue;
 
     std::complex<double> yCap(0.0, omega * ci.C * ci.multiplicityFactor);
     std::complex<double> tmpVal = (solVec[ci.li_Pos] - solVec[ci.li_Neg]) * yCap;
@@ -2435,8 +2456,13 @@ bool Master::loadFreqDAEVectors(double frequency, std::complex<double>* solVec,
 bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
                                  std::vector<Util::FreqMatEntry>& dFdx)
 {
-  InstanceVector::const_iterator it = getInstanceBegin();
-  InstanceVector::const_iterator end = getInstanceEnd();
+  if (!separateFreqInstances_)
+    separateFreqInstanceTypes();
+  if (freqDepInstances_.empty())
+    return true;
+
+  InstanceVector::const_iterator it = freqDepInstances_.begin();
+  InstanceVector::const_iterator end = freqDepInstances_.end();
 
   double omega = 2.0 * M_PI * frequency;
   Util::FreqMatEntry tmpEntry;
@@ -2444,8 +2470,6 @@ bool Master::loadFreqDAEMatrices(double frequency, std::complex<double>* solVec,
   for ( ; it != end; ++it )
   {
     Instance & ci = *(*it);
-    if (!ci.freqVarDep)
-      continue;
 
     std::complex<double> yCap(0.0, omega * ci.C * ci.multiplicityFactor);
 

@@ -126,6 +126,7 @@ public:
   bool loadDAEdFdx ();
 
   void setupPointers();
+  virtual bool isFreqDependentSupportedInHB() const { return freqVarDep; }
 
   void varTypes( std::vector<char> & varTypeVec );
 
@@ -323,7 +324,8 @@ public:
      const FactoryBlock &      factory_block,
      const SolverState & ss1,
      const DeviceOptions & do1)
-    : DeviceMaster<Traits>(configuration, factory_block, ss1, do1)
+    : DeviceMaster<Traits>(configuration, factory_block, ss1, do1),
+      separateFreqInstances_(false)
   {}
 
   virtual bool updateState (double * solVec, double * staVec, double * stoVec)
@@ -349,6 +351,11 @@ public:
   virtual bool loadFreqDAEMatrices(double frequency,
                                    std::complex<double>* solVec,
                                    std::vector<Util::FreqMatEntry>& dFdx);
+
+private:
+  bool separateFreqInstances_;
+  void separateFreqInstanceTypes();
+  InstanceVector freqDepInstances_;
 };
 
 void registerDevice(const DeviceCountMap& deviceMap = DeviceCountMap(),

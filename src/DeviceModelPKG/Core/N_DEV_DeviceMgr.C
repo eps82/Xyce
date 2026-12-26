@@ -52,6 +52,7 @@
 #include <N_DEV_MutIndNonLin.h>
 #include <N_DEV_MutIndNonLin2.h>
 #include <N_DEV_InstanceName.h>
+#include <N_DEV_Message.h>
 #include <N_DEV_Op.h>
 #include <N_DEV_Print.h>
 #include <N_DEV_RegisterDevices.h>
@@ -211,6 +212,7 @@ DeviceMgr::DeviceMgr(
     dotOpOutputFlag_(false),
     ACSpecified_(false),
     HBSpecified_(false),
+    tranFreqExprWarned_(false),
     SAMPLINGSpecified_(false),
     ESSpecified_(false),
     PCESpecified_(false),
@@ -1007,6 +1009,19 @@ void DeviceMgr::notify(const Analysis::StepEvent &event)
 //-----------------------------------------------------------------------------
 void DeviceMgr::notify(const Analysis::AnalysisEvent &analysis_event)
 {
+  if (!tranFreqExprWarned_ && !HBSpecified_ &&
+      (analysis_event.state_ == Analysis::AnalysisEvent::INITIALIZE ||
+       analysis_event.state_ == Analysis::AnalysisEvent::STEP_STARTED) &&
+      (analysis_event.outputType_ == Analysis::AnalysisEvent::TRAN ||
+       analysis_event.outputType_ == Analysis::AnalysisEvent::TRANADJOINT))
+  {
+    if (hasFreqDependentExpressions(false))
+    {
+      Report::UserWarning0() << "Frequency-dependent expressions detected in time-domain transient (.TRAN) analysis; frequency evaluates to 0 Hz in time-domain simulations, which may produce non-physical or non-causal behavior.";
+    }
+    tranFreqExprWarned_ = true;
+  }
+
   if (analysis_event.state_ == Analysis::AnalysisEvent::STEP_STARTED)
   {
     GlobalParameterMap & globalParamMap = globals_.paramMap;
@@ -4357,6 +4372,121 @@ bool DeviceMgr::updateFDIntermediateVars(double frequency,
   return bsuccess;
 }
 
+bool DeviceMgr::hasFreqDependentExpressions(bool includeACOnlyParams) const
+{
+  int localFound = 0;
+
+  if (includeACOnlyParams)
+  {
+    for (std::vector<Util::Expression>::const_iterator it = globals_.expressionVec.begin();
+         it != globals_.expressionVec.end() && !localFound; ++it)
+    {
+      if (it->isFreqDependent())
+      {
+        localFound = 1;
+      }
+    }
+  }
+
+  for (ModelVector::const_iterator it = modelVector_.begin();
+       it != modelVector_.end() && !localFound; ++it)
+  {
+    const std::vector<Depend> & depParams = (*it)->getDependentParams();
+    for (std::size_t ii = 0; ii < depParams.size(); ++ii)
+    {
+      if (depParams[ii].expr->isFreqDependent())
+      {
+        localFound = 1;
+        break;
+      }
+    }
+  }
+
+  for (InstanceVector::const_iterator it = instancePtrVec_.begin();
+       it != instancePtrVec_.end() && !localFound; ++it)
+  {
+    const bool isIndepSrc = (dynamic_cast<const SourceInstance *>(*it) != 0);
+    const std::vector<Depend> & depParams = (*it)->getDependentParams();
+    for (std::size_t ii = 0; ii < depParams.size(); ++ii)
+    {
+      if (!includeACOnlyParams && isIndepSrc &&
+          (depParams[ii].name == "ACMAG" || depParams[ii].name == "ACPHASE"))
+      {
+        continue;
+      }
+      if (depParams[ii].expr->isFreqDependent())
+      {
+        localFound = 1;
+        break;
+      }
+    }
+  }
+
+  Parallel::AllReduce(comm_, MPI_MAX, &localFound, 1);
+  return (localFound != 0);
+}
+
+bool DeviceMgr::validateHBExpressions() const
+{
+  int localValid = 1;
+
+  for (ModelVector::const_iterator it = modelVector_.begin();
+       it != modelVector_.end(); ++it)
+  {
+    const std::vector<Depend> & depParams = (*it)->getDependentParams();
+    for (std::size_t ii = 0; ii < depParams.size(); ++ii)
+    {
+      if (depParams[ii].expr->isFreqDependent() &&
+          (!(*it)->isFreqDependentSupportedInHB() ||
+           depParams[ii].expr->isTimeDependent() ||
+           depParams[ii].expr->isSolutionDependent()))
+      {
+        UserError(*(*it)) << "Frequency-dependent expression in parameter " << depParams[ii].name
+                          << " is not supported in Harmonic Balance; only linear R, L, C, and linear dependent/independent sources are supported";
+        localValid = 0;
+        break;
+      }
+    }
+  }
+
+  for (InstanceVector::const_iterator it = instancePtrVec_.begin();
+       it != instancePtrVec_.end(); ++it)
+  {
+    const std::vector<Depend> & depParams = (*it)->getDependentParams();
+    for (std::size_t ii = 0; ii < depParams.size(); ++ii)
+    {
+      if (depParams[ii].expr->isFreqDependent() && !(*it)->isFreqDependentSupportedInHB())
+      {
+        UserError(*(*it)) << "Frequency-dependent expression in parameter " << depParams[ii].name
+                          << " is not supported in Harmonic Balance; only linear R, L, C, and linear dependent/independent sources (without solution-variable or time dependence) are supported";
+        localValid = 0;
+        break;
+      }
+    }
+  }
+
+  Parallel::AllReduce(comm_, MPI_MIN, &localValid, 1);
+  return (localValid != 0);
+}
+
+bool DeviceMgr::hasFreqDependentPortZ0() const
+{
+  int localFound = 0;
+
+  for (IndependentSourceVector::const_iterator it = independentSourceVector_.begin();
+       it != independentSourceVector_.end(); ++it)
+  {
+    const Vsrc::Instance * vsrcPtr = dynamic_cast<const Vsrc::Instance *>(*it);
+    if (vsrcPtr != 0 && vsrcPtr->isPortZ0FreqDependent())
+    {
+      localFound = 1;
+      break;
+    }
+  }
+
+  Parallel::AllReduce(comm_, MPI_MAX, &localFound, 1);
+  return (localFound != 0);
+}
 
 //-----------------------------------------------------------------------------
 // Function      : DeviceMgr::loadFreqDAEMatrices

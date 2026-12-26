@@ -193,6 +193,9 @@ public:
     return true; 
   }
 
+  virtual bool isFreqDependentSupportedInHB() const { return freqVarDep || !hasNonACFreqDep_; }
+  bool isPortZ0FreqDependent() const { return PORTgiven && z0FreqDep; }
+
   void registerLIDs( const std::vector<int> & intLIDVecRef,
                      const std::vector<int> & extLIDVecRef );
   void registerStateLIDs( const std::vector<int> & staLIDVecRef );
@@ -357,6 +360,7 @@ private:
   bool freqVarsLoaded;
   bool freqVarDep;
   bool z0FreqDep;
+  bool hasNonACFreqDep_;
   int size_;
   Teuchos::RCP<N_UTL_FFTInterface<std::vector<double> > > ftInterface_;
   std::vector<double> ftInData_, ftOutData_, iftInData_, iftOutData_;
@@ -481,8 +485,11 @@ private:
   bool          HBSpecified_;
   bool          ACSpecified_;
   bool separateInstances_;
+  bool separateFreqInstances_;
+  void separateFreqInstanceTypes();
   InstanceVector      linearInstances_;            ///< List of owned linear voltage source instances
   InstanceVector      nonlinearInstances_;         ///< List of owned nonlinear voltage source instances
+  InstanceVector      freqDepInstances_;
 };
 
 void registerDevice(const DeviceCountMap& deviceMap, const std::set<int>& levelSet);
